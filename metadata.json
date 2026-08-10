@@ -1,0 +1,6 @@
+{
+  "name": "Sistem e-Minit Curai - SK Morib",
+  "description": "Sistem e-Minit Curai Pengurusan Pelaporan & Minit Curai SK Morib, 42700 Banting, Selangor",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
