@@ -11,6 +11,7 @@ interface HeaderProps {
   onSyncNow: () => void;
   lastSyncTime?: string;
   syncError?: string | null;
+  dataSource?: 'apps-script' | 'google-sheet-public' | 'local';
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -21,8 +22,11 @@ export const Header: React.FC<HeaderProps> = ({
   onSyncNow,
   lastSyncTime,
   syncError,
+  dataSource = 'local',
 }) => {
-  const isConnected = Boolean(webAppUrl && webAppUrl.trim().length > 0);
+  const isConnected = Boolean(
+    (webAppUrl && webAppUrl.trim().length > 0) || dataSource !== 'local'
+  );
   const currentDate = new Date().toLocaleDateString('ms-MY', {
     day: 'numeric',
     month: 'long',
@@ -82,7 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onSyncNow}
               className={`glass-card text-[11px] sm:text-xs px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer ${
-                syncError
+                syncError && dataSource === 'local'
                   ? 'border-rose-500/40 text-rose-300 hover:bg-rose-500/10'
                   : isConnected
                   ? 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10'
@@ -98,18 +102,22 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {isSyncing ? (
                 <RefreshCw className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin text-emerald-400" />
-              ) : syncError ? (
+              ) : syncError && dataSource === 'local' ? (
                 <AlertCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-400" />
               ) : isConnected ? (
                 <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
               ) : (
                 <AlertCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
               )}
-              <span className="font-medium truncate max-w-[140px] sm:max-w-none">
+              <span className="font-medium truncate max-w-[160px] sm:max-w-none">
                 {isSyncing
                   ? 'Mengemaskini...'
-                  : syncError
+                  : syncError && dataSource === 'local'
                   ? 'Ralat Sync (Cuba Lagi)'
+                  : dataSource === 'google-sheet-public'
+                  ? lastSyncTime
+                    ? `Sheet Langsung: ${lastSyncTime}`
+                    : 'Google Sheet (Bacaan)'
                   : isConnected
                   ? lastSyncTime
                     ? `Kemaskini: ${lastSyncTime}`

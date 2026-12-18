@@ -32,7 +32,11 @@ import {
   GOOGLE_SHEET_HEADER_STRING,
   GOOGLE_APPS_SCRIPT_CODE
 } from '../utils/googleScriptCode';
-import { fetchRecordsFromGoogleSheet } from '../services/googleSheetsService';
+import {
+  DEFAULT_GOOGLE_SHEET_ID,
+  extractSheetId,
+  syncRecordsSmart,
+} from '../services/googleSheetsService';
 
 interface AdminStaffModalProps {
   isOpen: boolean;
@@ -40,9 +44,11 @@ interface AdminStaffModalProps {
   onStaffListChange?: (updatedList: string[]) => void;
   webAppUrl?: string;
   onSaveWebAppUrl?: (url: string) => void;
+  sheetId?: string;
+  onSaveSheetId?: (sheetId: string) => void;
   driveFolderId?: string;
   onSaveDriveFolderId?: (id: string) => void;
-  onSyncTrigger?: () => void;
+  onSyncTrigger?: (overrideWebAppUrl?: string, overrideSheetId?: string) => void;
 }
 
 export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
@@ -51,6 +57,8 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
   onStaffListChange,
   webAppUrl = '',
   onSaveWebAppUrl,
+  sheetId = DEFAULT_GOOGLE_SHEET_ID,
+  onSaveSheetId,
   driveFolderId = '',
   onSaveDriveFolderId,
   onSyncTrigger,
@@ -67,9 +75,13 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
 
   const [isChangingPin, setIsChangingPin] = useState(false);
   const [newPin, setNewPin] = useState('');
+  const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
+  const [confirmResetDefault, setConfirmResetDefault] = useState(false);
+  const [recentlyAddedName, setRecentlyAddedName] = useState<string | null>(null);
 
   // Google Sheet Config States
   const [inputUrl, setInputUrl] = useState<string>(webAppUrl);
+  const [inputSheetId, setInputSheetId] = useState<string>(sheetId);
   const [inputFolderId, setInputFolderId] = useState<string>(driveFolderId);
   const [copiedHeader, setCopiedHeader] = useState<boolean>(false);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
@@ -79,16 +91,19 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setInputUrl(webAppUrl);
+      setInputSheetId(sheetId);
       setInputFolderId(driveFolderId);
       setStaffList(getStoredStaffList());
+      setConfirmDeleteName(null);
+      setConfirmResetDefault(false);
     }
-  }, [isOpen, webAppUrl, driveFolderId]);
+  }, [isOpen, webAppUrl, sheetId, driveFolderId]);
 
   if (!isOpen) return null;
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
-    setTimeout(() => setFeedback(null), 3000);
+    setTimeout(() => setFeedback(null), 3500);
   };
 
   const handlePinSubmit = (e: React.FormEvent) => {
@@ -110,7 +125,7 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
       return;
     }
 
-    if (staffList.includes(name)) {
+    if (staffList.some((s) => s.trim().toUpperCase() === name)) {
       showToast('error', 'Nama kakitangan ini sudah wujud dalam senarai.');
       return;
     }
@@ -118,26 +133,30 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
     const updated = addStaffMember(name);
     setStaffList(updated);
     setNewStaffName('');
+    setSearchQuery('');
+    setConfirmDeleteName(null);
+    setRecentlyAddedName(name);
+    setTimeout(() => setRecentlyAddedName(null), 4000);
     showToast('success', `Berjaya menambah ${name}`);
     if (onStaffListChange) onStaffListChange(updated);
   };
 
-  const handleDeleteStaff = (name: string) => {
-    if (window.confirm(`Adakah anda pasti mahu membuang "${name}" dari senarai kakitangan?`)) {
-      const updated = removeStaffMember(name);
-      setStaffList(updated);
-      showToast('success', `Berjaya membuang ${name}`);
-      if (onStaffListChange) onStaffListChange(updated);
-    }
+  const handleConfirmDeleteStaff = (name: string) => {
+    const updated = removeStaffMember(name);
+    setStaffList(updated);
+    setConfirmDeleteName(null);
+    showToast('success', `Berjaya membuang ${name}`);
+    if (onStaffListChange) onStaffListChange(updated);
   };
 
-  const handleResetDefault = () => {
-    if (window.confirm('Adakah anda pasti mahu mengembalikan senarai kakitangan ke senarai asal (35 Orang)?')) {
-      const updated = resetStaffListToDefault();
-      setStaffList(updated);
-      showToast('success', 'Senarai kakitangan direset ke senarai asal.');
-      if (onStaffListChange) onStaffListChange(updated);
-    }
+  const handleConfirmResetDefault = () => {
+    const updated = resetStaffListToDefault();
+    setStaffList(updated);
+    setConfirmResetDefault(false);
+    setConfirmDeleteName(null);
+    setSearchQuery('');
+    showToast('success', `Senarai kakitangan dikembalikan ke senarai asal (${updated.length} orang).`);
+    if (onStaffListChange) onStaffListChange(updated);
   };
 
   const handleChangePin = (e: React.FormEvent) => {
@@ -167,6 +186,7 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
 
   const handleSaveConfig = () => {
     const url = inputUrl.trim();
+    const cleanSheetId = extractSheetId(inputSheetId) || DEFAULT_GOOGLE_SHEET_ID;
     if (url.includes('docs.google.com/spreadsheets')) {
       showToast('error', 'Gagal: Sila gunakan Google Apps Script Web App URL (script.google.com), bukan URL Google Sheet.');
       setTestingStatus('error');
@@ -174,25 +194,39 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
       return;
     }
     if (onSaveWebAppUrl) onSaveWebAppUrl(url);
+    if (onSaveSheetId) onSaveSheetId(cleanSheetId);
     if (onSaveDriveFolderId) onSaveDriveFolderId(inputFolderId.trim());
-    if (onSyncTrigger) onSyncTrigger();
-    showToast('success', 'Tetapan Google Apps Script & Drive telah disimpan!');
+    if (onSyncTrigger) onSyncTrigger(url, cleanSheetId);
+    showToast('success', 'Tetapan Google Sheet & Apps Script telah disimpan dan sedang disegerakkan!');
   };
 
   const handleTestConnection = async () => {
-    if (!inputUrl.trim()) {
+    const cleanUrl = inputUrl.trim();
+    const cleanSheetId = extractSheetId(inputSheetId) || DEFAULT_GOOGLE_SHEET_ID;
+
+    if (!cleanUrl && !cleanSheetId) {
       setTestingStatus('error');
-      setTestMessage('Sila masukkan Google Apps Script Web App URL terlebih dahulu.');
+      setTestMessage('Sila masukkan Google Apps Script Web App URL atau ID Google Sheet terlebih dahulu.');
       return;
     }
 
     try {
       setTestingStatus('loading');
-      setTestMessage('Menguji sambungan ke Google Apps Script...');
-      const data = await fetchRecordsFromGoogleSheet(inputUrl.trim());
+      setTestMessage('Menguji sambungan & menarik data daripada Google Sheet...');
+      const result = await syncRecordsSmart(cleanUrl, cleanSheetId);
       setTestingStatus('success');
-      setTestMessage(`Sambungan berjaya! Google Sheet mengembalikan ${data.length} rekod.`);
-      if (onSaveWebAppUrl) onSaveWebAppUrl(inputUrl.trim());
+      const sourceLabel =
+        result.source === 'apps-script'
+          ? 'Google Apps Script'
+          : 'Bacaan Terus Google Sheet';
+      setTestMessage(
+        `Sambungan berjaya (${sourceLabel})! Sebanyak ${result.records.length} rekod ditemui.${
+          result.warning ? ` Nota: ${result.warning}` : ''
+        }`
+      );
+      if (onSaveWebAppUrl && cleanUrl) onSaveWebAppUrl(cleanUrl);
+      if (onSaveSheetId && cleanSheetId) onSaveSheetId(cleanSheetId);
+      if (onSyncTrigger) onSyncTrigger(cleanUrl, cleanSheetId);
     } catch (err: any) {
       setTestingStatus('error');
       setTestMessage('Sambungan gagal: ' + (err.message || 'Sila pastikan Web App URL dikongsi kepada "Anyone"'));
@@ -204,7 +238,7 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#050a18]/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 md:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-[70] overflow-y-auto bg-[#050a18]/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 md:p-6 animate-fadeIn">
       <div className="relative w-full max-w-4xl glass-card border border-white/10 rounded-3xl shadow-2xl overflow-hidden my-6 bg-[#050a18] text-slate-100 flex flex-col max-h-[90vh]">
         
         {/* Header */}
@@ -418,14 +452,34 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
                       />
                     </div>
 
-                    <button
-                      onClick={handleResetDefault}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] rounded-lg border border-white/10 flex items-center gap-1 cursor-pointer transition-all"
-                      title="Kembalikan ke senarai kakitangan asal"
-                    >
-                      <RefreshCw className="w-3 h-3 text-slate-400" />
-                      <span className="hidden sm:inline">Set Asal</span>
-                    </button>
+                    {confirmResetDefault ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleConfirmResetDefault}
+                          className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-[11px] rounded-lg cursor-pointer transition-all"
+                        >
+                          Sahkan Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetDefault(false)}
+                          className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] rounded-lg border border-white/10 cursor-pointer transition-all"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetDefault(true)}
+                        className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] rounded-lg border border-white/10 flex items-center gap-1 cursor-pointer transition-all"
+                        title="Kembalikan ke senarai kakitangan asal"
+                      >
+                        <RefreshCw className="w-3 h-3 text-slate-400" />
+                        <span className="hidden sm:inline">Set Asal</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -433,33 +487,67 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
                 <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/5 divide-y divide-white/5">
                   {filteredStaff.length === 0 ? (
                     <div className="p-8 text-center text-slate-400 text-xs">
-                      Tiada kakitangan dijumpai bagi carian "{searchQuery}".
+                      {searchQuery.trim()
+                        ? `Tiada kakitangan dijumpai bagi carian "${searchQuery}".`
+                        : 'Senarai kakitangan kosong. Sila tambah kakitangan baharu di atas atau tekan "Set Asal".'}
                     </div>
                   ) : (
-                    filteredStaff.map((staffName, index) => (
-                      <div
-                        key={staffName}
-                        className="p-3 sm:px-4 flex items-center justify-between hover:bg-white/5 transition-all group"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs font-mono text-slate-500 w-6 text-right">
-                            {index + 1}.
-                          </span>
-                          <span className="text-xs font-medium text-slate-100 group-hover:text-amber-300 transition-colors">
-                            {staffName}
-                          </span>
-                        </div>
+                    filteredStaff.map((staffName, index) => {
+                      const isConfirmingThis = confirmDeleteName === staffName;
+                      const isRecentlyAdded = recentlyAddedName === staffName;
 
-                        <button
-                          onClick={() => handleDeleteStaff(staffName)}
-                          className="p-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] font-medium"
-                          title={`Buang ${staffName}`}
+                      return (
+                        <div
+                          key={staffName}
+                          className={`p-3 sm:px-4 flex items-center justify-between gap-2 transition-all group ${
+                            isRecentlyAdded ? 'bg-emerald-500/10' : 'hover:bg-white/5'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Buang</span>
-                        </button>
-                      </div>
-                    ))
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="text-xs font-mono text-slate-500 w-6 text-right flex-shrink-0">
+                              {index + 1}.
+                            </span>
+                            <span className="text-xs font-medium text-slate-100 group-hover:text-amber-300 transition-colors truncate">
+                              {staffName}
+                            </span>
+                            {isRecentlyAdded && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex-shrink-0">
+                                Baharu
+                              </span>
+                            )}
+                          </div>
+
+                          {isConfirmingThis ? (
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDeleteStaff(staffName)}
+                                className="px-2.5 py-1 bg-rose-500 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold cursor-pointer transition-all"
+                              >
+                                Sahkan Buang
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteName(null)}
+                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-medium cursor-pointer transition-all"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteName(staffName)}
+                              className="p-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg transition-all cursor-pointer flex items-center gap-1 text-[11px] font-medium flex-shrink-0"
+                              title={`Buang ${staffName}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Buang</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -525,6 +613,22 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
                           </div>
                         </div>
                       )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        ID Google Sheet (Untuk Bacaan Data Terus / Sandaran)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={DEFAULT_GOOGLE_SHEET_ID}
+                        value={inputSheetId}
+                        onChange={(e) => setInputSheetId(e.target.value)}
+                        className="w-full p-3 bg-slate-900 text-slate-100 placeholder-slate-500 rounded-2xl border border-slate-700 focus:border-emerald-500 text-xs font-mono"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Digunakan untuk menarik data paparan secara automatik jika Web App URL belum ditetapkan (pastikan Google Sheet dikongsi sebagai &quot;Anyone with the link: Viewer&quot;).
+                      </p>
                     </div>
 
                     <div>

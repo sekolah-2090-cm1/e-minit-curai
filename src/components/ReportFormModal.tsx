@@ -67,6 +67,13 @@ export const ReportFormModal: React.FC<ReportFormModalProps> = ({
     if (isOpen) {
       setStaffList(getStoredStaffList());
     }
+    const handleStaffUpdated = () => {
+      setStaffList(getStoredStaffList());
+    };
+    window.addEventListener('sk-morib-staff-updated', handleStaffUpdated);
+    return () => {
+      window.removeEventListener('sk-morib-staff-updated', handleStaffUpdated);
+    };
   }, [isOpen]);
 
   // Form State

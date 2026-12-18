@@ -10,23 +10,35 @@ import { AdminStaffModal } from './components/AdminStaffModal';
 
 import { MinitCuraiRecord } from './types';
 import { INITIAL_RECORDS } from './data/initialData';
-import { fetchRecordsFromGoogleSheet } from './services/googleSheetsService';
+import {
+  DEFAULT_GOOGLE_SHEET_ID,
+  extractSheetId,
+  syncRecordsSmart,
+} from './services/googleSheetsService';
 import { formatMalayTime } from './utils/dateUtils';
 
 const LOCAL_STORAGE_RECORDS_KEY = 'SK_MORIB_EMINIT_CURAI_RECORDS_V1';
 const LOCAL_STORAGE_WEB_APP_URL_KEY = 'SK_MORIB_EMINIT_CURAI_WEB_APP_URL';
+const LOCAL_STORAGE_SHEET_ID_KEY = 'SK_MORIB_EMINIT_CURAI_SHEET_ID';
 const LOCAL_STORAGE_DRIVE_FOLDER_KEY = 'SK_MORIB_EMINIT_CURAI_DRIVE_FOLDER_ID';
 
 const ENV_WEB_APP_URL = (import.meta.env.VITE_GOOGLE_SCRIPT_URL || '').trim();
+const ENV_SHEET_ID =
+  extractSheetId(import.meta.env.VITE_GOOGLE_SHEET_ID || '') || DEFAULT_GOOGLE_SHEET_ID;
 const ENV_DRIVE_FOLDER_ID = (import.meta.env.VITE_GOOGLE_DRIVE_FOLDER_ID || '').trim();
 
 const DEMO_RECORD_IDS = new Set(INITIAL_RECORDS.map((r) => r.id));
 
 export default function App() {
-  // Config States (localStorage overrides, falling back to Vite env vars for Vercel/multi-device)
+  // Config States (localStorage overrides, falling back to Vite env vars / default Sheet ID)
   const [webAppUrl, setWebAppUrl] = useState<string>(() => {
     const saved = localStorage.getItem(LOCAL_STORAGE_WEB_APP_URL_KEY);
     return (saved && saved.trim()) || ENV_WEB_APP_URL;
+  });
+
+  const [sheetId, setSheetId] = useState<string>(() => {
+    const saved = localStorage.getItem(LOCAL_STORAGE_SHEET_ID_KEY);
+    return extractSheetId(saved || '') || ENV_SHEET_ID;
   });
 
   const [driveFolderId, setDriveFolderId] = useState<string>(() => {
@@ -59,6 +71,7 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [dataSource, setDataSource] = useState<'apps-script' | 'google-sheet-public' | 'local'>('local');
   const lastSyncTimestampRef = useRef<number>(0);
 
   // Persist records to localStorage whenever records change
@@ -82,6 +95,18 @@ export default function App() {
     }
   };
 
+  // Persist Sheet ID
+  const handleSaveSheetId = (newSheetId: string) => {
+    const clean = extractSheetId(newSheetId);
+    const effective = clean || ENV_SHEET_ID;
+    setSheetId(effective);
+    if (clean) {
+      localStorage.setItem(LOCAL_STORAGE_SHEET_ID_KEY, clean);
+    } else {
+      localStorage.removeItem(LOCAL_STORAGE_SHEET_ID_KEY);
+    }
+  };
+
   // Persist Drive Folder ID
   const handleSaveDriveFolderId = (folderId: string) => {
     const clean = folderId.trim();
@@ -94,49 +119,63 @@ export default function App() {
     }
   };
 
-  // Fetch / Sync with Google Sheets
-  const syncWithGoogleSheets = useCallback(async () => {
-    if (!webAppUrl || !webAppUrl.trim()) return;
+  // Fetch / Sync with Google Sheets (Apps Script primary, public Google Sheet GViz fallback)
+  const syncWithGoogleSheets = useCallback(
+    async (overrideWebAppUrl?: string, overrideSheetId?: string) => {
+      const targetWebAppUrl = (
+        overrideWebAppUrl !== undefined ? overrideWebAppUrl : webAppUrl
+      ).trim();
+      const targetSheetId = extractSheetId(
+        overrideSheetId !== undefined ? overrideSheetId : sheetId
+      );
 
-    try {
-      setIsSyncing(true);
-      setSyncError(null);
-      const remoteRecords = await fetchRecordsFromGoogleSheet(webAppUrl);
+      if (!targetWebAppUrl && !targetSheetId) return;
 
-      setRecords((prev) => {
-        const remoteIds = new Set(remoteRecords.map((r) => r.id));
-        // Kekalkan rekod tempatan yang belum berjaya disinkron (bukan data contoh)
-        const pendingLocalRecords = prev.filter(
-          (r) =>
-            !DEMO_RECORD_IDS.has(r.id) &&
-            !remoteIds.has(r.id) &&
-            (r.syncStatus === 'pending' || r.syncStatus === 'error')
-        );
-        return [...pendingLocalRecords, ...remoteRecords];
-      });
+      try {
+        setIsSyncing(true);
+        setSyncError(null);
 
-      const now = new Date();
-      lastSyncTimestampRef.current = Date.now();
-      setLastSyncTime(formatMalayTime(now));
-    } catch (err: any) {
-      const message = err?.message || 'Gagal mengambil data daripada Google Sheet.';
-      console.warn('Sync with Google Sheet error:', message);
-      setSyncError(message);
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [webAppUrl]);
+        const result = await syncRecordsSmart(targetWebAppUrl, targetSheetId);
 
-  // Auto sync on mount and whenever webAppUrl changes
+        setRecords((prev) => {
+          const remoteIds = new Set(result.records.map((r) => r.id));
+          const pendingLocalRecords = prev.filter(
+            (r) =>
+              !DEMO_RECORD_IDS.has(r.id) &&
+              !remoteIds.has(r.id) &&
+              (r.syncStatus === 'pending' || r.syncStatus === 'error')
+          );
+          return [...pendingLocalRecords, ...result.records];
+        });
+
+        setDataSource(result.source);
+        if (result.warning) {
+          setSyncError(result.warning);
+        }
+
+        lastSyncTimestampRef.current = Date.now();
+        setLastSyncTime(formatMalayTime(new Date()));
+      } catch (err: any) {
+        const message = err?.message || 'Gagal mengambil data daripada Google Sheet.';
+        console.warn('Sync with Google Sheet error:', message);
+        setSyncError(message);
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [webAppUrl, sheetId]
+  );
+
+  // Auto sync on mount and whenever webAppUrl/sheetId changes
   useEffect(() => {
-    if (webAppUrl && webAppUrl.trim()) {
+    if (webAppUrl.trim() || sheetId.trim()) {
       syncWithGoogleSheets();
     }
-  }, [webAppUrl, syncWithGoogleSheets]);
+  }, [webAppUrl, sheetId, syncWithGoogleSheets]);
 
-  // Auto refresh when window regains focus (throttled every 15s) so other teachers' reports appear
+  // Auto refresh when window regains focus (throttled every 15s)
   useEffect(() => {
-    if (!webAppUrl || !webAppUrl.trim()) return;
+    if (!webAppUrl.trim() && !sheetId.trim()) return;
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -153,14 +192,15 @@ export default function App() {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [webAppUrl, syncWithGoogleSheets]);
+  }, [webAppUrl, sheetId, syncWithGoogleSheets]);
 
   // Handle Save / Update Record
   const handleSaveRecord = (newOrUpdatedRecord: MinitCuraiRecord) => {
     setRecords((prev) => {
-      const withoutDemo = webAppUrl.trim()
-        ? prev.filter((r) => !DEMO_RECORD_IDS.has(r.id))
-        : prev;
+      const withoutDemo =
+        webAppUrl.trim() || dataSource !== 'local'
+          ? prev.filter((r) => !DEMO_RECORD_IDS.has(r.id))
+          : prev;
       const existingIndex = withoutDemo.findIndex((r) => r.id === newOrUpdatedRecord.id);
       if (existingIndex > -1) {
         const updated = [...withoutDemo];
@@ -171,11 +211,10 @@ export default function App() {
       }
     });
 
-    const now = new Date();
-    setLastSyncTime(formatMalayTime(now));
+    setLastSyncTime(formatMalayTime(new Date()));
 
-    // Refresh from Google Sheet after successful POST to ensure full sync across users
-    if (webAppUrl && webAppUrl.trim() && newOrUpdatedRecord.syncStatus === 'synced') {
+    // Refresh from Google Sheet after successful POST
+    if ((webAppUrl.trim() || sheetId.trim()) && newOrUpdatedRecord.syncStatus === 'synced') {
       setTimeout(() => {
         syncWithGoogleSheets();
       }, 1200);
@@ -213,9 +252,10 @@ export default function App() {
         onOpenAdminStaff={() => setIsAdminStaffOpen(true)}
         webAppUrl={webAppUrl}
         isSyncing={isSyncing}
-        onSyncNow={syncWithGoogleSheets}
+        onSyncNow={() => syncWithGoogleSheets()}
         lastSyncTime={lastSyncTime}
         syncError={syncError}
+        dataSource={dataSource}
       />
 
       {/* Main Container */}
@@ -228,7 +268,9 @@ export default function App() {
               <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-bold text-rose-300">
-                  Gagal Mengambil Data Terkini dari Google Sheet (GET)
+                  {dataSource === 'google-sheet-public'
+                    ? 'Amaran Sambungan Apps Script (Data sedang dibaca terus daripada Google Sheet)'
+                    : 'Gagal Mengambil Data Terkini dari Google Sheet (GET)'}
                 </p>
                 <p className="text-[11px] text-rose-200/90 leading-relaxed">
                   {syncError}
@@ -238,7 +280,7 @@ export default function App() {
             <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0">
               <button
                 type="button"
-                onClick={syncWithGoogleSheets}
+                onClick={() => syncWithGoogleSheets()}
                 disabled={isSyncing}
                 className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-200 font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
               >
@@ -318,9 +360,11 @@ export default function App() {
         onClose={() => setIsAdminStaffOpen(false)}
         webAppUrl={webAppUrl}
         onSaveWebAppUrl={handleSaveWebAppUrl}
+        sheetId={sheetId}
+        onSaveSheetId={handleSaveSheetId}
         driveFolderId={driveFolderId}
         onSaveDriveFolderId={handleSaveDriveFolderId}
-        onSyncTrigger={syncWithGoogleSheets}
+        onSyncTrigger={(u, s) => syncWithGoogleSheets(u, s)}
       />
 
     </div>
