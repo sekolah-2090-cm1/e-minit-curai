@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { StatsSection } from './components/StatsSection';
@@ -16,14 +17,21 @@ const LOCAL_STORAGE_RECORDS_KEY = 'SK_MORIB_EMINIT_CURAI_RECORDS_V1';
 const LOCAL_STORAGE_WEB_APP_URL_KEY = 'SK_MORIB_EMINIT_CURAI_WEB_APP_URL';
 const LOCAL_STORAGE_DRIVE_FOLDER_KEY = 'SK_MORIB_EMINIT_CURAI_DRIVE_FOLDER_ID';
 
+const ENV_WEB_APP_URL = (import.meta.env.VITE_GOOGLE_SCRIPT_URL || '').trim();
+const ENV_DRIVE_FOLDER_ID = (import.meta.env.VITE_GOOGLE_DRIVE_FOLDER_ID || '').trim();
+
+const DEMO_RECORD_IDS = new Set(INITIAL_RECORDS.map((r) => r.id));
+
 export default function App() {
-  // Config States
+  // Config States (localStorage overrides, falling back to Vite env vars for Vercel/multi-device)
   const [webAppUrl, setWebAppUrl] = useState<string>(() => {
-    return localStorage.getItem(LOCAL_STORAGE_WEB_APP_URL_KEY) || '';
+    const saved = localStorage.getItem(LOCAL_STORAGE_WEB_APP_URL_KEY);
+    return (saved && saved.trim()) || ENV_WEB_APP_URL;
   });
 
   const [driveFolderId, setDriveFolderId] = useState<string>(() => {
-    return localStorage.getItem(LOCAL_STORAGE_DRIVE_FOLDER_KEY) || '';
+    const saved = localStorage.getItem(LOCAL_STORAGE_DRIVE_FOLDER_KEY);
+    return (saved && saved.trim()) || ENV_DRIVE_FOLDER_ID;
   });
 
   // Records State
@@ -45,12 +53,13 @@ export default function App() {
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
   const [editingRecord, setEditingRecord] = useState<MinitCuraiRecord | null>(null);
   const [previewRecord, setPreviewRecord] = useState<MinitCuraiRecord | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isAdminStaffOpen, setIsAdminStaffOpen] = useState<boolean>(false);
 
   // Sync States
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const lastSyncTimestampRef = useRef<number>(0);
 
   // Persist records to localStorage whenever records change
   useEffect(() => {
@@ -63,14 +72,26 @@ export default function App() {
 
   // Persist Web App URL
   const handleSaveWebAppUrl = (url: string) => {
-    setWebAppUrl(url);
-    localStorage.setItem(LOCAL_STORAGE_WEB_APP_URL_KEY, url);
+    const clean = url.trim();
+    const effective = clean || ENV_WEB_APP_URL;
+    setWebAppUrl(effective);
+    if (clean) {
+      localStorage.setItem(LOCAL_STORAGE_WEB_APP_URL_KEY, clean);
+    } else {
+      localStorage.removeItem(LOCAL_STORAGE_WEB_APP_URL_KEY);
+    }
   };
 
   // Persist Drive Folder ID
   const handleSaveDriveFolderId = (folderId: string) => {
-    setDriveFolderId(folderId);
-    localStorage.setItem(LOCAL_STORAGE_DRIVE_FOLDER_KEY, folderId);
+    const clean = folderId.trim();
+    const effective = clean || ENV_DRIVE_FOLDER_ID;
+    setDriveFolderId(effective);
+    if (clean) {
+      localStorage.setItem(LOCAL_STORAGE_DRIVE_FOLDER_KEY, clean);
+    } else {
+      localStorage.removeItem(LOCAL_STORAGE_DRIVE_FOLDER_KEY);
+    }
   };
 
   // Fetch / Sync with Google Sheets
@@ -79,46 +100,91 @@ export default function App() {
 
     try {
       setIsSyncing(true);
+      setSyncError(null);
       const remoteRecords = await fetchRecordsFromGoogleSheet(webAppUrl);
-      if (Array.isArray(remoteRecords) && remoteRecords.length > 0) {
-        setRecords(remoteRecords);
-      }
+
+      setRecords((prev) => {
+        const remoteIds = new Set(remoteRecords.map((r) => r.id));
+        // Kekalkan rekod tempatan yang belum berjaya disinkron (bukan data contoh)
+        const pendingLocalRecords = prev.filter(
+          (r) =>
+            !DEMO_RECORD_IDS.has(r.id) &&
+            !remoteIds.has(r.id) &&
+            (r.syncStatus === 'pending' || r.syncStatus === 'error')
+        );
+        return [...pendingLocalRecords, ...remoteRecords];
+      });
+
       const now = new Date();
+      lastSyncTimestampRef.current = Date.now();
       setLastSyncTime(formatMalayTime(now));
-    } catch (err) {
-      console.warn('Sync with Google Sheet error:', err);
+    } catch (err: any) {
+      const message = err?.message || 'Gagal mengambil data daripada Google Sheet.';
+      console.warn('Sync with Google Sheet error:', message);
+      setSyncError(message);
     } finally {
       setIsSyncing(false);
     }
   }, [webAppUrl]);
 
-  // Auto sync on mount if webAppUrl exists
+  // Auto sync on mount and whenever webAppUrl changes
   useEffect(() => {
     if (webAppUrl && webAppUrl.trim()) {
       syncWithGoogleSheets();
     }
   }, [webAppUrl, syncWithGoogleSheets]);
 
+  // Auto refresh when window regains focus (throttled every 15s) so other teachers' reports appear
+  useEffect(() => {
+    if (!webAppUrl || !webAppUrl.trim()) return;
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        const elapsed = Date.now() - lastSyncTimestampRef.current;
+        if (elapsed > 15000) {
+          syncWithGoogleSheets();
+        }
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [webAppUrl, syncWithGoogleSheets]);
+
   // Handle Save / Update Record
   const handleSaveRecord = (newOrUpdatedRecord: MinitCuraiRecord) => {
     setRecords((prev) => {
-      const existingIndex = prev.findIndex((r) => r.id === newOrUpdatedRecord.id);
+      const withoutDemo = webAppUrl.trim()
+        ? prev.filter((r) => !DEMO_RECORD_IDS.has(r.id))
+        : prev;
+      const existingIndex = withoutDemo.findIndex((r) => r.id === newOrUpdatedRecord.id);
       if (existingIndex > -1) {
-        const updated = [...prev];
+        const updated = [...withoutDemo];
         updated[existingIndex] = newOrUpdatedRecord;
         return updated;
       } else {
-        return [newOrUpdatedRecord, ...prev];
+        return [newOrUpdatedRecord, ...withoutDemo];
       }
     });
 
     const now = new Date();
     setLastSyncTime(formatMalayTime(now));
+
+    // Refresh from Google Sheet after successful POST to ensure full sync across users
+    if (webAppUrl && webAppUrl.trim() && newOrUpdatedRecord.syncStatus === 'synced') {
+      setTimeout(() => {
+        syncWithGoogleSheets();
+      }, 1200);
+    }
   };
 
   // Handle Delete Record
   const handleDeleteRecord = (id: string) => {
-    if (window.confirm('Adakah anda pasti ingin memadam rekod e-Minit Curai ini?')) {
+    if (window.confirm('Adakah anda pasti ingin memadam rekod e-Minit Curai ini dari paparan tempatan?')) {
       setRecords((prev) => prev.filter((r) => r.id !== id));
     }
   };
@@ -144,21 +210,56 @@ export default function App() {
       {/* Main Header */}
       <Header
         onOpenForm={handleOpenNewForm}
-        onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAdminStaff={() => setIsAdminStaffOpen(true)}
         webAppUrl={webAppUrl}
         isSyncing={isSyncing}
         onSyncNow={syncWithGoogleSheets}
         lastSyncTime={lastSyncTime}
+        syncError={syncError}
       />
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 relative z-10 space-y-4 sm:space-y-8">
         
+        {/* Sync Error Diagnostic Banner */}
+        {syncError && (
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs animate-fadeIn">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold text-rose-300">
+                  Gagal Mengambil Data Terkini dari Google Sheet (GET)
+                </p>
+                <p className="text-[11px] text-rose-200/90 leading-relaxed">
+                  {syncError}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0">
+              <button
+                type="button"
+                onClick={syncWithGoogleSheets}
+                disabled={isSyncing}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-200 font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>Cuba Semula</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncError(null)}
+                className="p-1.5 rounded-xl hover:bg-white/10 text-rose-300 cursor-pointer"
+                title="Tutup amaran"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Hero Section */}
         <HeroSection
           onOpenForm={handleOpenNewForm}
-          onOpenSettings={() => setIsSettingsOpen(true)}
           totalCount={records.length}
         />
 

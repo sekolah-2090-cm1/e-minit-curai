@@ -1,11 +1,15 @@
 @import "tailwindcss";
 
-@layer utilities {
+@layer base {
+  html,
   body {
     background-color: #050a18;
     color: #e2e8f0;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
+}
 
+@layer components {
   .ambient-glow-1 {
     position: fixed;
     width: 600px;
@@ -43,6 +47,21 @@
   .stat-card:hover {
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(34, 197, 94, 0.3);
+  }
+
+  .animate-fadeIn {
+    animation: fadeIn 0.2s ease-out forwards;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

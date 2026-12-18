@@ -32,72 +32,139 @@ export const GOOGLE_APPS_SCRIPT_CODE = `/**
  * 
  * ARAHAN PEMASANGAN:
  * 1. Buka Google Sheets anda.
- * 2. Cipta tab baharu bernama: "e-Minit Curai" (jika belum ada).
+ * 2. Pastikan tab bernama: "e-Minit Curai" (atau tab pertama akan digunakan).
  * 3. Tampal Header di Baris 1:
  *    ID | Timestamp | Kategori | Kepada | Daripada | Salinan Kepada | Tajuk | Tarikh Hari Masa | Tarikh Pelaksanaan | Tempat | Anjuran | Pengerusi Urusetia | Kehadiran | Perkara Dibincangkan | Implikasi Tindakan | Pegawai Pelapor Nama | Pegawai Pelapor Jawatan | Tarikh Laporan Disediakan | Disemak Oleh | Ulasan Guru Besar | Link Dokumen PDF
  * 4. Klik menu Extensions > Apps Script (Sambungan > Apps Script).
  * 5. Padam kod sedia ada dan tampal keseluruhan KOD APPS SCRIPT di bawah.
- * 6. Masukkan GOOGLE_DRIVE_FOLDER_ID anda pada pembolehubah di bawah (opsional).
- * 7. Klik "Deploy" > "New deployment" > Pilih type "Web app":
- *    - Description: "API e-Minit Curai SK Morib"
+ * 6. Klik "Deploy" > "New deployment" (atau Manage deployments > Edit > New version):
+ *    - Type: "Web app"
  *    - Execute as: "Me"
  *    - Who has access: "Anyone" (Sangat Penting!)
- * 8. Klik Deploy, Berikan Kebenaran (Authorize access), dan Salin "Web App URL".
- * 9. Tampal Web App URL tersebut dalam tetapan Sistem e-Minit Curai di web.
+ * 7. Klik Deploy, Berikan Kebenaran (Authorize access), dan Salin "Web App URL".
+ * 8. Tampal Web App URL tersebut dalam tetapan Admin Sistem e-Minit Curai.
  */
 
-// ISO / Folder ID Google Drive untuk menyimpan fail PDF yang dijana (Opsional)
-var GOOGLE_DRIVE_FOLDER_ID = ""; // Masukkan ID Folder Google Drive di sini jika ada
+// Folder ID Google Drive untuk menyimpan fail PDF yang dijana (Opsional)
+var GOOGLE_DRIVE_FOLDER_ID = "";
+
+function findTargetSheet(ss, createIfMissing) {
+  var sheet = ss.getSheetByName("e-Minit Curai");
+  if (sheet) return sheet;
+
+  var allSheets = ss.getSheets();
+  for (var i = 0; i < allSheets.length; i++) {
+    if (allSheets[i].getName().toLowerCase().trim() === "e-minit curai") {
+      return allSheets[i];
+    }
+  }
+
+  if (createIfMissing) {
+    var created = ss.insertSheet("e-Minit Curai");
+    created.appendRow([
+      'ID', 'Timestamp', 'Kategori', 'Kepada', 'Daripada', 'Salinan Kepada',
+      'Tajuk', 'Tarikh Hari Masa', 'Tarikh Pelaksanaan', 'Tempat', 'Anjuran',
+      'Pengerusi Urusetia', 'Kehadiran', 'Perkara Dibincangkan', 'Implikasi Tindakan',
+      'Pegawai Pelapor Nama', 'Pegawai Pelapor Jawatan', 'Tarikh Laporan Disediakan',
+      'Disemak Oleh', 'Ulasan Guru Besar', 'Link Dokumen PDF'
+    ]);
+    return created;
+  }
+
+  // Untuk doGet: pilih tab yang mempunyai data jika "e-Minit Curai" tiada
+  for (var j = 0; j < allSheets.length; j++) {
+    if (allSheets[j].getLastRow() > 1) {
+      return allSheets[j];
+    }
+  }
+
+  return allSheets[0];
+}
 
 function doGet(e) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName("e-Minit Curai");
-    
+    var sheet = findTargetSheet(ss, false);
+
     if (!sheet) {
-      sheet = ss.getSheets()[0];
-    }
-    
-    var data = sheet.getDataRange().getValues();
-    if (data.length <= 1) {
       return createJsonResponse({ status: "success", data: [] });
     }
-    
-    var headers = data[0];
+
+    // Guna getDisplayValues() supaya tarikh kekal dalam format paparan sebenar (DD.MM.YYYY)
+    var data = sheet.getDataRange().getDisplayValues();
+    if (!data || data.length <= 1) {
+      return createJsonResponse({ status: "success", data: [] });
+    }
+
+    var headers = data[0].map(function(h) {
+      return String(h || '').toLowerCase().trim();
+    });
+
+    function getCol(row, headerKeywords, fallbackIndex) {
+      for (var k = 0; k < headerKeywords.length; k++) {
+        var idx = headers.indexOf(headerKeywords[k]);
+        if (idx > -1 && idx < row.length) {
+          return String(row[idx] || '').trim();
+        }
+      }
+      return fallbackIndex < row.length ? String(row[fallbackIndex] || '').trim() : '';
+    }
+
     var records = [];
-    
+
     for (var i = 1; i < data.length; i++) {
       var row = data[i];
-      if (!row[0]) continue; // Abaikan baris kosong
-      
+      var hasData = row.some(function(cell) {
+        return String(cell || '').trim() !== '';
+      });
+      if (!hasData) continue; // Abaikan baris yang betul-betul kosong sahaja
+
+      var rowId = getCol(row, ['id'], 0) || ('MC-ROW-' + (i + 1));
+      var tajuk = getCol(row, ['tajuk'], 6);
+      var daripada = getCol(row, ['daripada'], 4);
+      var pegawaiNama = getCol(row, ['pegawai pelapor nama'], 15) || daripada;
+
+      // Abaikan baris rosak yang tiada tajuk & tiada nama pelapor
+      if (!tajuk && !pegawaiNama && !getCol(row, ['kategori'], 2)) {
+        continue;
+      }
+
       var record = {
-        id: String(row[0] || ''),
-        timestamp: String(row[1] || ''),
-        kategori: String(row[2] || ''),
-        kepada: String(row[3] || ''),
-        daripada: String(row[4] || ''),
-        salinanKepada: String(row[5] || ''),
-        tajuk: String(row[6] || ''),
-        tarikhHariMasa: String(row[7] || ''),
-        tarikhPelaksanaan: String(row[8] || ''),
-        tempat: String(row[9] || ''),
-        anjuran: String(row[10] || ''),
-        pengerusiUrusetia: String(row[11] || ''),
-        kehadiran: String(row[12] || ''),
-        perkaraList: parsePerkara(row[13]),
-        implikasiTindakan: String(row[14] || ''),
-        pegawaiPelaporNama: String(row[15] || ''),
-        pegawaiPelaporJawatan: String(row[16] || ''),
-        tarikhLaporanDisediakan: String(row[17] || ''),
-        disemakOlehJawatan: String(row[18] || ''),
-        ulasanGuruBesar: String(row[19] || ''),
-        pdfUrl: String(row[20] || '')
+        id: rowId,
+        timestamp: getCol(row, ['timestamp'], 1),
+        kategori: getCol(row, ['kategori'], 2) || 'Pelaporan lain-lain',
+        kepada: getCol(row, ['kepada'], 3),
+        daripada: daripada || pegawaiNama,
+        salinanKepada: getCol(row, ['salinan kepada'], 5),
+        tajuk: tajuk,
+        tarikhHariMasa: getCol(row, ['tarikh hari masa'], 7),
+        tarikhPelaksanaan: getCol(row, ['tarikh pelaksanaan'], 8),
+        tempat: getCol(row, ['tempat'], 9),
+        anjuran: getCol(row, ['anjuran'], 10),
+        pengerusiUrusetia: getCol(row, ['pengerusi urusetia'], 11),
+        kehadiran: getCol(row, ['kehadiran'], 12),
+        perkaraList: parsePerkara(getCol(row, ['perkara dibincangkan'], 13)),
+        implikasiTindakan: getCol(row, ['implikasi tindakan'], 14),
+        pegawaiPelaporNama: pegawaiNama,
+        pegawaiPelaporJawatan: getCol(row, ['pegawai pelapor jawatan'], 16),
+        tarikhLaporanDisediakan: getCol(row, ['tarikh laporan disediakan'], 17),
+        disemakOlehJawatan: getCol(row, ['disemak oleh'], 18),
+        ulasanGuruBesar: getCol(row, ['ulasan guru besar'], 19),
+        pdfUrl: getCol(row, ['link dokumen pdf'], 20)
       };
-      
+
       records.push(record);
     }
-    
-    return createJsonResponse({ status: "success", data: records });
+
+    // Pulangkan rekod terbaharu dahulu
+    records.reverse();
+
+    return createJsonResponse({
+      status: "success",
+      count: records.length,
+      sheetName: sheet.getName(),
+      data: records
+    });
   } catch (error) {
     return createJsonResponse({ status: "error", message: error.toString() });
   }
@@ -107,36 +174,24 @@ function doPost(e) {
   try {
     var contents = e.postData.contents;
     var payload = JSON.parse(contents);
-    
+
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName("e-Minit Curai");
-    
-    if (!sheet) {
-      sheet = ss.insertSheet("e-Minit Curai");
-      // Tambah headers jika sheet baharu
-      sheet.appendRow([
-        'ID', 'Timestamp', 'Kategori', 'Kepada', 'Daripada', 'Salinan Kepada',
-        'Tajuk', 'Tarikh Hari Masa', 'Tarikh Pelaksanaan', 'Tempat', 'Anjuran',
-        'Pengerusi Urusetia', 'Kehadiran', 'Perkara Dibincangkan', 'Implikasi Tindakan',
-        'Pegawai Pelapor Nama', 'Pegawai Pelapor Jawatan', 'Tarikh Laporan Disediakan',
-        'Disemak Oleh', 'Ulasan Guru Besar', 'Link Dokumen PDF'
-      ]);
-    }
-    
+    var sheet = findTargetSheet(ss, true);
+
     var pdfUrl = payload.pdfUrl || "";
-    
+
     // Jika ada PDF Base64 yang dihantar, muat naik terus ke Google Drive
     if (payload.pdfBase64) {
       try {
         var folder;
         var folderId = payload.driveFolderId || GOOGLE_DRIVE_FOLDER_ID;
-        
+
         if (folderId && folderId.trim() !== "") {
           folder = DriveApp.getFolderById(folderId.trim());
         } else {
           folder = DriveApp.getRootFolder();
         }
-        
+
         var bytes = Utilities.base64Decode(payload.pdfBase64);
         var fileName = "MINIT_CURAI_" + (payload.id || "SKM") + "_" + sanitizeFileName(payload.tajuk || "Laporan") + ".pdf";
         var blob = Utilities.newBlob(bytes, "application/pdf", fileName);
@@ -147,7 +202,7 @@ function doPost(e) {
         Logger.log("Error saving PDF to Drive: " + pdfErr.toString());
       }
     }
-    
+
     var perkaraString = "";
     if (Array.isArray(payload.perkaraList)) {
       perkaraString = payload.perkaraList.map(function(p, index) {
@@ -156,11 +211,13 @@ function doPost(e) {
     } else {
       perkaraString = String(payload.perkaraList || "");
     }
-    
+
+    var recordId = payload.id || ('MC-' + new Date().getTime());
+
     var rowData = [
-      payload.id || 'MC-' + new Date().getTime(),
+      recordId,
       payload.timestamp || new Date().toLocaleString("ms-MY"),
-      payload.kategori || '',
+      payload.kategori || 'Pelaporan lain-lain',
       payload.kepada || '',
       payload.daripada || '',
       payload.salinanKepada || '',
@@ -180,28 +237,28 @@ function doPost(e) {
       payload.ulasanGuruBesar || '',
       pdfUrl
     ];
-    
+
     // Semak jika rekod sudah wujud untuk dikemaskini
-    var data = sheet.getDataRange().getValues();
+    var data = sheet.getDataRange().getDisplayValues();
     var foundIndex = -1;
-    
+
     for (var i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === String(payload.id)) {
-        foundIndex = i + 1; // 1-based row index
+      if (String(data[i][0]).trim() === String(recordId).trim()) {
+        foundIndex = i + 1;
         break;
       }
     }
-    
+
     if (foundIndex > -1) {
       sheet.getRange(foundIndex, 1, 1, rowData.length).setValues([rowData]);
     } else {
       sheet.appendRow(rowData);
     }
-    
+
     return createJsonResponse({
       status: "success",
       message: "Data e-Minit Curai berjaya disimpan ke Google Sheet!",
-      id: payload.id,
+      id: recordId,
       pdfUrl: pdfUrl
     });
   } catch (error) {
@@ -211,16 +268,30 @@ function doPost(e) {
 
 function parsePerkara(raw) {
   if (!raw) return [];
-  var str = String(raw);
-  var lines = str.split("\\n");
-  return lines.map(function(line, idx) {
-    var cleaned = line.replace(/^[0-9]+\\.\\s*/, '').trim();
-    return {
-      id: 'p-' + idx,
-      bil: idx + 1,
-      perkara: cleaned || line
-    };
-  });
+  if (Array.isArray(raw)) {
+    return raw.map(function(item, idx) {
+      return {
+        id: 'p-' + idx,
+        bil: idx + 1,
+        perkara: String((item && item.perkara) || item || '').trim()
+      };
+    }).filter(function(item) { return item.perkara !== ''; });
+  }
+  var str = String(raw).trim();
+  if (!str) return [];
+  var lines = str.split(/\\r?\\n/);
+  return lines
+    .map(function(line, idx) {
+      var cleaned = line.replace(/^[0-9]+\\.\\s*/, '').trim();
+      return {
+        id: 'p-' + idx,
+        bil: idx + 1,
+        perkara: cleaned || line.trim()
+      };
+    })
+    .filter(function(item) {
+      return item.perkara !== '';
+    });
 }
 
 function sanitizeFileName(name) {

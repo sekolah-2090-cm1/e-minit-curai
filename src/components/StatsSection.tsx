@@ -11,22 +11,12 @@ import {
   CheckCircle 
 } from 'lucide-react';
 import { MinitCuraiRecord, CategoryType } from '../types';
+import { normalizeCategory } from '../services/googleSheetsService';
 
 interface StatsSectionProps {
   records: MinitCuraiRecord[];
   activeCategory: string;
   onSelectCategory: (category: string) => void;
-}
-
-interface StatItem {
-  key: string;
-  label: string;
-  count: number;
-  icon: React.ElementType;
-  gradient: string;
-  borderColor: string;
-  textColor: string;
-  badgeBg: string;
 }
 
 export const StatsSection: React.FC<StatsSectionProps> = ({
@@ -36,7 +26,7 @@ export const StatsSection: React.FC<StatsSectionProps> = ({
 }) => {
 
   const getCategoryCount = (categoryName: CategoryType) => {
-    return records.filter((r) => r.kategori === categoryName).length;
+    return records.filter((r) => normalizeCategory(r.kategori) === categoryName).length;
   };
 
   const totalCount = records.length;

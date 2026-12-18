@@ -673,16 +673,22 @@ export const AdminStaffModal: React.FC<AdminStaffModalProps> = ({
                   </h4>
 
                   <ol className="list-decimal list-inside text-xs text-slate-300 space-y-2 leading-relaxed">
-                    <li>Buka Google Sheets baru dan namakan tab sebagai <code className="text-emerald-300">e-Minit Curai</code>.</li>
+                    <li>Buka Google Sheets anda dan pastikan tab bernama <code className="text-emerald-300">e-Minit Curai</code>.</li>
                     <li>Tampal baris Header di Baris 1 (Row 1) Google Sheet anda.</li>
                     <li>Klik menu <span className="text-amber-300 font-semibold">Extensions &gt; Apps Script</span> (Sambungan &gt; Apps Script).</li>
-                    <li>Padam semua kod asal dalam <code className="text-amber-300">Code.gs</code> dan tampal kod Google Apps Script di atas.</li>
-                    <li>Klik butang <span className="text-emerald-300 font-semibold">Deploy &gt; New deployment</span>.</li>
-                    <li>Pilih type: <span className="text-emerald-300 font-semibold">Web app</span>.</li>
-                    <li>Tetapkan Execute as: <code className="text-amber-300">Me</code> dan Who has access: <code className="text-emerald-300">Anyone</code>.</li>
-                    <li>Klik <span className="text-emerald-300 font-semibold">Deploy</span>, luluskan kebenaran (Authorize access), dan salin <span className="text-amber-300 font-semibold">Web App URL</span>.</li>
-                    <li>Tampal Web App URL tersebut dalam ruangan di atas dan klik "Simpan Tetapan".</li>
+                    <li>Padam semua kod asal dalam <code className="text-amber-300">Code.gs</code> dan tampal kod Google Apps Script terkini di atas.</li>
+                    <li>Klik butang <span className="text-emerald-300 font-semibold">Deploy &gt; New deployment</span> (atau jika mengemaskini kod sedia ada: <span className="text-amber-300 font-semibold">Deploy &gt; Manage deployments &gt; Edit &gt; Version: New version &gt; Deploy</span>).</li>
+                    <li>Pilih type: <span className="text-emerald-300 font-semibold">Web app</span>, Execute as: <code className="text-amber-300">Me</code>, dan Who has access: <code className="text-emerald-300">Anyone</code>.</li>
+                    <li>Klik <span className="text-emerald-300 font-semibold">Deploy</span>, luluskan kebenaran (Authorize access), dan salin <span className="text-amber-300 font-semibold">Web App URL</span> (<code className="text-emerald-300">.../exec</code>).</li>
+                    <li>Tampal Web App URL tersebut dalam ruangan di atas dan klik &quot;Uji Sambungan&quot; diikuti &quot;Simpan Tetapan&quot;.</li>
                   </ol>
+
+                  <div className="mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200 space-y-1 leading-relaxed">
+                    <p className="font-bold text-amber-300">Nota Penting Untuk Paparan Vercel &amp; Semua Peranti Guru:</p>
+                    <p>
+                      Tetapan yang disimpan di sini hanya tersimpan dalam pelayar (browser) peranti ini. Untuk membolehkan semua guru &amp; paparan Vercel menarik data Google Sheet secara automatik tanpa perlu memasukkan URL pada setiap telefon/komputer, tambahkan pembolehubah <code className="bg-slate-900 px-1.5 py-0.5 rounded text-emerald-300 font-mono">VITE_GOOGLE_SCRIPT_URL</code> dalam <strong>Vercel Project Settings &gt; Environment Variables</strong> dengan nilai Web App URL anda, kemudian <strong>Redeploy</strong>.
+                    </p>
+                  </div>
                 </div>
 
               </div>

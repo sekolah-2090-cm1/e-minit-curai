@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { MinitCuraiRecord, CategoryType } from '../types';
 import { downloadMinitCuraiPdf } from '../utils/pdfGenerator';
+import { normalizeCategory } from '../services/googleSheetsService';
 
 interface RecordTableProps {
   records: MinitCuraiRecord[];
@@ -112,34 +113,54 @@ export const RecordTable: React.FC<RecordTableProps> = ({
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  // Helper to convert DD.MM.YYYY / DD/MM/YYYY / timestamp into sortable epoch ms
+  const getRecordSortTime = (rec: MinitCuraiRecord): number => {
+    const dateStr = (rec.tarikhPelaksanaan || rec.tarikhLaporanDisediakan || '').trim();
+    const dmyMatch = dateStr.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    if (dmyMatch) {
+      const [, d, m, y] = dmyMatch;
+      return new Date(Number(y), Number(m) - 1, Number(d)).getTime();
+    }
+    const ymdMatch = dateStr.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
+    if (ymdMatch) {
+      const [, y, m, d] = ymdMatch;
+      return new Date(Number(y), Number(m) - 1, Number(d)).getTime();
+    }
+    if (rec.timestamp) {
+      const ts = new Date(rec.timestamp).getTime();
+      if (!Number.isNaN(ts)) return ts;
+    }
+    return 0;
+  };
+
   // Filter and sort records
   const filteredRecords = useMemo(() => {
     let result = records.filter((rec) => {
-      // 1. Category filter
-      if (activeCategory !== 'ALL' && rec.kategori !== activeCategory) {
+      // 1. Category filter (normalized)
+      if (activeCategory !== 'ALL' && normalizeCategory(rec.kategori) !== activeCategory) {
         return false;
       }
 
       // 2. Year filter
       if (selectedYear !== 'ALL') {
-        const dateStr = rec.tarikhPelaksanaan || rec.tarikhLaporanDisediakan || '';
+        const dateStr = rec.tarikhPelaksanaan || rec.tarikhLaporanDisediakan || rec.timestamp || '';
         if (!dateStr.includes(selectedYear)) {
           return false;
         }
       }
 
-      // 3. Month filter (check DD.MM.YYYY format or tarikhLaporanDisediakan format)
+      // 3. Month filter (check DD.MM.YYYY, DD/MM/YYYY, or YYYY-MM-DD)
       if (selectedMonth !== 'ALL') {
-        const dateStr = rec.tarikhPelaksanaan || rec.tarikhLaporanDisediakan || '';
+        const dateStr = (rec.tarikhPelaksanaan || rec.tarikhLaporanDisediakan || '').trim();
         let monthPart = '';
-        if (dateStr.includes('.')) {
-          const parts = dateStr.split('.');
+        if (/^\d{1,2}[./]\d{1,2}[./]\d{4}$/.test(dateStr)) {
+          const parts = dateStr.split(/[./]/);
           if (parts.length >= 2) monthPart = parts[1].padStart(2, '0');
-        } else if (dateStr.includes('-')) {
+        } else if (/^\d{4}-\d{1,2}-\d{1,2}/.test(dateStr)) {
           const parts = dateStr.split('-');
           if (parts.length >= 2) monthPart = parts[1].padStart(2, '0');
         }
-        if (monthPart && monthPart !== selectedMonth) {
+        if (monthPart !== selectedMonth) {
           return false;
         }
       }
@@ -159,17 +180,19 @@ export const RecordTable: React.FC<RecordTableProps> = ({
       return true;
     });
 
-    // Sorting logic
+    // Sorting logic by date/timestamp with id tiebreaker
     return result.sort((a, b) => {
       if (sortBy === 'title') {
         return (a.tajuk || '').localeCompare(b.tajuk || '');
       }
-      // Assuming higher ID or later date is newer
-      if (sortBy === 'oldest') {
-        return a.id.localeCompare(b.id);
+      const timeA = getRecordSortTime(a);
+      const timeB = getRecordSortTime(b);
+      if (timeA !== timeB) {
+        return sortBy === 'oldest' ? timeA - timeB : timeB - timeA;
       }
-      // 'newest' default
-      return b.id.localeCompare(a.id);
+      return sortBy === 'oldest'
+        ? (a.timestamp || a.id).localeCompare(b.timestamp || b.id)
+        : (b.timestamp || b.id).localeCompare(a.timestamp || a.id);
     });
   }, [records, activeCategory, selectedYear, selectedMonth, searchQuery, sortBy]);
 
@@ -378,8 +401,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
 
                       {/* Kategori Badge */}
                       <td className="p-4 whitespace-nowrap">
-                        <span className={`px-2 py-1 rounded-md text-[11px] font-medium ${getCategoryBadgeClass(rec.kategori)}`}>
-                          {rec.kategori.replace('Pelaporan ', '')}
+                        <span className={`px-2 py-1 rounded-md text-[11px] font-medium ${getCategoryBadgeClass(normalizeCategory(rec.kategori))}`}>
+                          {normalizeCategory(rec.kategori).replace('Pelaporan ', '')}
                         </span>
                       </td>
 
@@ -469,8 +492,8 @@ export const RecordTable: React.FC<RecordTableProps> = ({
                     <span className="text-[11px] font-bold text-amber-400">
                       #{absoluteIndex}
                     </span>
-                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${getCategoryBadgeClass(rec.kategori)}`}>
-                      {rec.kategori.replace('Pelaporan ', '')}
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${getCategoryBadgeClass(normalizeCategory(rec.kategori))}`}>
+                      {normalizeCategory(rec.kategori).replace('Pelaporan ', '')}
                     </span>
                   </div>
 

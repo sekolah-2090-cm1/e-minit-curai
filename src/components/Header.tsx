@@ -10,16 +10,17 @@ interface HeaderProps {
   isSyncing: boolean;
   onSyncNow: () => void;
   lastSyncTime?: string;
+  syncError?: string | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onOpenForm,
-  onOpenSettings,
   onOpenAdminStaff,
   webAppUrl,
   isSyncing,
   onSyncNow,
   lastSyncTime,
+  syncError,
 }) => {
   const isConnected = Boolean(webAppUrl && webAppUrl.trim().length > 0);
   const currentDate = new Date().toLocaleDateString('ms-MY', {
@@ -81,14 +82,24 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onSyncNow}
               className={`glass-card text-[11px] sm:text-xs px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer ${
-                isConnected
+                syncError
+                  ? 'border-rose-500/40 text-rose-300 hover:bg-rose-500/10'
+                  : isConnected
                   ? 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10'
                   : 'border-amber-500/30 text-amber-300 hover:bg-amber-500/10'
               }`}
-              title={isConnected ? 'Google Sheet Tersambung (Klik untuk kemaskini)' : 'Sila tetapkan Google Apps Script URL'}
+              title={
+                syncError
+                  ? `Ralat Sync: ${syncError}`
+                  : isConnected
+                  ? 'Google Sheet Tersambung (Klik untuk muat semula)'
+                  : 'Sila tetapkan Google Apps Script URL dalam menu Admin'
+              }
             >
               {isSyncing ? (
                 <RefreshCw className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin text-emerald-400" />
+              ) : syncError ? (
+                <AlertCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-400" />
               ) : isConnected ? (
                 <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
               ) : (
@@ -97,6 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="font-medium truncate max-w-[140px] sm:max-w-none">
                 {isSyncing
                   ? 'Mengemaskini...'
+                  : syncError
+                  ? 'Ralat Sync (Cuba Lagi)'
                   : isConnected
                   ? lastSyncTime
                     ? `Kemaskini: ${lastSyncTime}`
