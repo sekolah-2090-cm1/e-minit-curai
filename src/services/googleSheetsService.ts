@@ -186,7 +186,6 @@ export const fetchRecordsFromGoogleSheet = async (webAppUrl: string): Promise<Mi
     const response = await fetch(fetchUrl, {
       method: 'GET',
       redirect: 'follow',
-      cache: 'no-store',
     });
 
     if (!response.ok) {
@@ -345,7 +344,6 @@ const fetchGvizEndpoint = async (url: string): Promise<MinitCuraiRecord[]> => {
   const response = await fetch(url, {
     method: 'GET',
     redirect: 'follow',
-    cache: 'no-store',
   });
 
   if (!response.ok) {

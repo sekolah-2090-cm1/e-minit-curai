@@ -240,9 +240,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050a18] text-slate-100 font-sans selection:bg-amber-400 selection:text-slate-950 relative overflow-x-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-[#f4f6f9] via-[#eef1f5] to-[#e4e8ef] text-slate-900 font-sans selection:bg-[#0f2942] selection:text-white relative overflow-x-hidden">
       
-      {/* Background Ambient Fluid Glows */}
+      {/* Subtle Metallic Silver Ambient Sheen */}
       <div className="ambient-glow-1"></div>
       <div className="ambient-glow-2"></div>
 
@@ -263,16 +263,16 @@ export default function App() {
         
         {/* Sync Error Diagnostic Banner */}
         {syncError && (
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs animate-fadeIn">
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs shadow-sm animate-fadeIn">
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <p className="font-bold text-rose-300">
+                <p className="font-bold text-rose-800">
                   {dataSource === 'google-sheet-public'
                     ? 'Amaran Sambungan Apps Script (Data sedang dibaca terus daripada Google Sheet)'
                     : 'Gagal Mengambil Data Terkini dari Google Sheet (GET)'}
                 </p>
-                <p className="text-[11px] text-rose-200/90 leading-relaxed">
+                <p className="text-[11px] text-rose-700 leading-relaxed">
                   {syncError}
                 </p>
               </div>
@@ -282,7 +282,7 @@ export default function App() {
                 type="button"
                 onClick={() => syncWithGoogleSheets()}
                 disabled={isSyncing}
-                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-200 font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-100 border border-rose-300 text-rose-800 font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>Cuba Semula</span>
@@ -290,7 +290,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSyncError(null)}
-                className="p-1.5 rounded-xl hover:bg-white/10 text-rose-300 cursor-pointer"
+                className="p-1.5 rounded-xl hover:bg-rose-100 text-rose-600 cursor-pointer"
                 title="Tutup amaran"
               >
                 <X className="w-4 h-4" />
@@ -321,18 +321,21 @@ export default function App() {
           onEditRecord={handleEditRecord}
           onDeleteRecord={handleDeleteRecord}
           onOpenForm={handleOpenNewForm}
+          onSyncNow={() => syncWithGoogleSheets()}
+          isSyncing={isSyncing}
+          dataSource={dataSource}
         />
 
       </main>
 
       {/* Footer Branding */}
-      <footer className="border-t border-white/10 bg-[#050a18]/80 backdrop-blur-md py-5 sm:py-8 mt-8 sm:mt-16 text-center text-xs text-slate-400 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 space-y-2">
-          <p className="font-semibold text-slate-300">
-            Sistem e-Minit Curai • Sekolah Kebangsaan Morib
+      <footer className="border-t border-slate-300/70 bg-white/80 backdrop-blur-md py-5 sm:py-8 mt-8 sm:mt-16 text-center text-xs text-slate-600 relative z-10">
+        <div className="max-w-7xl mx-auto px-4 space-y-1.5">
+          <p className="font-semibold text-slate-800">
+            Sistem e-Minit Curai · Sekolah Kebangsaan Morib
           </p>
           <p className="text-[11px] text-slate-500">
-            42700 Banting, Selangor • Hak Cipta Terpelihara © 2026
+            42700 Banting, Selangor · Hak Cipta Terpelihara © 2026
           </p>
         </div>
       </footer>
